@@ -7,7 +7,7 @@ let depositRequests = [];
 router.post('/register', (req, res) => { res.json({ message: "OK" }); });
 router.post('/login', (req, res) => {
   const { email, password } = req.body;
-  if(email === "admin@chaingold.com" && password === "admin123") res.json({ message: "Admin", role: "admin" });
+  if(email === "admin@chaingold.com" && password === "admin123456@") res.json({ message: "Admin", role: "admin" });
   else res.json({ message: "Client", role: "client" });
 });
 
