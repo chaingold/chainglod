@@ -14,8 +14,11 @@
     <h3 style="margin-top: 40px;">Deposit Approvals</h3>
     <table id="depositTable"><thead><tr><th>Email</th><th>Plan</th><th>Amount</th><th>TXID</th><th>Action</th></tr></thead><tbody><tr><td colspan="5" style="text-align:center;">No pending deposits.</td></tr></tbody></table>
     
-    <h3 style="margin-top: 40px;">User Management</h3>
-    <table id="userTable"><thead><tr><th>Email</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead><tbody></tbody></table>
+    <h3 style="margin-top: 40px;">User Management & ROI Payouts</h3>
+    <table id="userTable">
+      <thead><tr><th>Email</th><th>Balance</th><th>Plan / ROI</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody></tbody>
+    </table>
     
     <h3 style="margin-top: 40px;">Live Support Chat</h3>
     <div class="card">
@@ -26,7 +29,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getFirestore, collection, onSnapshot, doc, updateDoc, deleteDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, collection, onSnapshot, doc, updateDoc, deleteDoc, query, where, getDocs, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     // For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
@@ -41,38 +44,81 @@ const firebaseConfig = {
 
     const app = initializeApp(firebaseConfig); const db = getFirestore(app);
 
-    // --- 1. FIREBASE USER MANAGEMENT ---
+    // --- 1. USER MANAGEMENT ---
     onSnapshot(collection(db, "users"), (snapshot) => {
       const tbody = document.querySelector('#userTable tbody'); tbody.innerHTML = ""; 
       document.getElementById('totalUsers').innerText = snapshot.size;
-      if (snapshot.empty) { tbody.innerHTML = "<tr><td colspan='4' style='text-align:center;'>No users found in Firebase.</td></tr>"; return; }
+      if (snapshot.empty) { tbody.innerHTML = "<tr><td colspan='5' style='text-align:center;'>No users found.</td></tr>"; return; }
       
       snapshot.forEach((docSnap) => {
         const user = docSnap.data(); const id = docSnap.id;
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${user.email}</td><td style="color:#42d392; font-weight:bold;">$${user.balance || 0}</td><td style="color:${user.status === 'Active' ? '#2ed573' : '#ff4757'}; font-weight:bold;">${user.status || 'Active'}</td>
-          <td class="action-btns"><button class="btn btn-outline" onclick="window.editBalance('${id}', ${user.balance || 0})">Edit Bal</button>
-            ${user.status === 'Suspended' ? `<button class="btn btn-success" onclick="window.toggleStatus('${id}', 'Active')">Activate</button>` : `<button class="btn btn-warning" onclick="window.toggleStatus('${id}', 'Suspended')">Suspend</button>`}
-            <button class="btn btn-danger" onclick="window.deleteUser('${id}')">Del</button></td>`;
+        
+        // Show plan and ROI if they have one
+        const planInfo = user.activePlan ? `${user.activePlan} (${user.dailyROI}%)` : "No Active Plan";
+        const btnROI = user.activePlan ? `<button class="btn btn-success" onclick="window.payROI('${id}')">Pay Daily ROI</button>` : '';
+
+        tr.innerHTML = `
+          <td>${user.email}</td>
+          <td style="color:#42d392; font-weight:bold;">$${user.balance || 0} <br><span style="font-size:11px;color:#888;">Profit: $${user.totalProfit || 0}</span></td>
+          <td style="font-size:12px; color:#f5c542;">${planInfo}</td>
+          <td style="color:${user.status === 'Active' ? '#2ed573' : '#ff4757'}; font-weight:bold;">${user.status || 'Active'}</td>
+          <td class="action-btns">
+            ${btnROI}
+            <button class="btn btn-outline" onclick="window.editBalance('${id}', ${user.balance || 0})">Edit Bal</button>
+            ${user.status === 'Suspended' ? `<button class="btn btn-warning" onclick="window.toggleStatus('${id}', 'Active')">Activate</button>` : `<button class="btn btn-warning" onclick="window.toggleStatus('${id}', 'Suspended')">Suspend</button>`}
+            <button class="btn btn-danger" onclick="window.deleteUser('${id}')">Del</button>
+          </td>`;
         tbody.appendChild(tr);
       });
     });
+
+    // --- 2. PAY ROI LOGIC ---
+    window.payROI = async (userId) => {
+      try {
+        const userRef = doc(db, "users", userId);
+        const userSnap = await getDoc(userRef);
+        const user = userSnap.data();
+        
+        // Calculate ROI based on their deposit amount
+        const profitToPay = (user.planAmount * (user.dailyROI / 100));
+        
+        if(confirm(`Pay $${profitToPay.toFixed(2)} ROI to this user?`)) {
+          await updateDoc(userRef, { 
+            balance: Number(user.balance) + Number(profitToPay),
+            totalProfit: Number(user.totalProfit || 0) + Number(profitToPay)
+          });
+          alert("✅ ROI Paid successfully!");
+        }
+      } catch(e) { alert("Error: " + e.message); }
+    };
 
     window.editBalance = async (id, current) => { const newBal = prompt("New Balance:", current); if (newBal !== null) await updateDoc(doc(db, "users", id), { balance: Number(newBal) }); };
     window.toggleStatus = async (id, status) => await updateDoc(doc(db, "users", id), { status });
     window.deleteUser = async (id) => { if(confirm("Delete user permanently?")) await deleteDoc(doc(db, "users", id)); };
 
-    // --- 2. DEPOSIT APPROVAL LOGIC ---
+    // --- 3. DEPOSIT APPROVAL LOGIC (Now saves Plan details) ---
     async function loadDeposits() {
       const res = await fetch('/api/admin/deposits'); const deposits = await res.json();
       document.getElementById('pendingCount').innerText = deposits.length;
       const tbody = document.querySelector('#depositTable tbody');
       if(deposits.length === 0) { tbody.innerHTML = "<tr><td colspan='5' style='text-align:center;'>No pending deposits.</td></tr>"; return; }
-      tbody.innerHTML = deposits.map(d => `<tr><td>${d.email}</td><td>${d.plan}</td><td style="color:#42d392;">$${d.amount}</td><td style="font-size:12px;">${d.txid}</td><td><button class="btn btn-success" onclick="window.approveDeposit('${d.id}', '${d.email}', ${d.amount})">Approve</button></td></tr>`).join('');
+      
+      tbody.innerHTML = deposits.map(d => `
+        <tr>
+          <td>${d.email}</td><td>${d.plan}</td><td style="color:#42d392;">$${d.amount}</td><td style="font-size:12px;">${d.txid}</td>
+          <td><button class="btn btn-success" onclick="window.approveDeposit('${d.id}', '${d.email}', ${d.amount}, '${d.plan}')">Approve</button></td>
+        </tr>`).join('');
     }
 
-    window.approveDeposit = async (depositId, userEmail, amount) => {
-      if(!confirm(`Approve $${amount} for ${userEmail}?`)) return;
+    window.approveDeposit = async (depositId, userEmail, amount, planName) => {
+      if(!confirm(`Approve $${amount} for ${userEmail} on ${planName}?`)) return;
+      
+      // Determine ROI % based on the plan
+      let roiPercent = 0;
+      if (planName.includes("Starter")) roiPercent = 1.5;
+      else if (planName.includes("Pro")) roiPercent = 2.5;
+      else if (planName.includes("Whale")) roiPercent = 4.0;
       
       try {
         const q = query(collection(db, "users"), where("email", "==", userEmail)); 
@@ -81,27 +127,23 @@ const firebaseConfig = {
         if (!querySnapshot.empty) {
           const userDoc = querySnapshot.docs[0]; 
           const currentBalance = userDoc.data().balance || 0;
-          await updateDoc(userDoc.ref, { balance: currentBalance + Number(amount) });
+          
+          // Update balance AND set their active plan details
+          await updateDoc(userDoc.ref, { 
+            balance: currentBalance + Number(amount),
+            activePlan: planName,
+            planAmount: Number(amount),
+            dailyROI: roiPercent
+          });
         }
         
-        // This is the most important part! Tell the backend to delete the pending request.
-        const response = await fetch('/api/admin/approve-deposit', { 
-            method: 'POST', headers: {'Content-Type': 'application/json'}, 
-            body: JSON.stringify({ id: depositId }) 
-        });
-        
-        if (response.ok) {
-            alert("✅ Deposit Approved and Cleared from Pending!");
-            loadDeposits(); // Refresh table
-        } else {
-            alert("Balance updated, but failed to clear from pending list. Backend error.");
-        }
-      } catch(e) { 
-        alert("Database Error while approving: " + e.message); 
-      }
+        await fetch('/api/admin/approve-deposit', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ id: depositId }) });
+        alert("✅ Deposit Approved & Plan Activated!"); 
+        loadDeposits(); 
+      } catch(e) { alert("Database Error: " + e.message); }
     };
 
-    // --- 3. CHAT LOGIC ---
+    // --- 4. CHAT LOGIC ---
     async function loadChat() { const res = await fetch('/api/messages'); const msgs = await res.json(); const box = document.getElementById('adminChatBox'); box.innerHTML = msgs.map(m => `<div class="msg ${m.sender === 'admin' ? 'client' : 'admin'}">${m.text}</div>`).join(''); box.scrollTop = box.scrollHeight; }
     window.adminSendMessage = async () => { const input = document.getElementById('adminChatInput'); if(!input.value.trim()) return; await fetch('/api/messages', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ sender: 'admin', text: input.value }) }); input.value = ''; loadChat(); }
     
