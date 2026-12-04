@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Register - Solid ChainGold</title><link rel="stylesheet" href="/css/style.css"></head>
+<body>
+  <div class="form-box">
+    <h2 style="text-align:center; color:#f5c542; margin-top:0;">Create Account</h2>
+    <input type="email" id="email" placeholder="Email Address" required>
+    <input type="password" id="password" placeholder="Password" required>
+    <button class="btn" id="regBtn" style="width:100%; margin-top:10px;" onclick="registerUser()">Register Account</button>
+    <p id="message" style="text-align:center; margin-top:15px; font-weight:bold;"></p>
+  </div>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    // PASTE YOUR FIREBASE CONFIG HERE
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY", authDomain: "YOUR_PROJECT.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID", storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID", appId: "YOUR_APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    window.registerUser = async function() {
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const msg = document.getElementById('message');
+      const btn = document.getElementById('regBtn');
+      if(!email || !password) { msg.innerText = "Fill all fields."; msg.style.color = "#ff4757"; return; }
+      btn.innerText = "Connecting to Database..."; btn.disabled = true;
+      try {
+        const userId = email.replace(/[^a-zA-Z0-9]/g, "");
+        await setDoc(doc(db, "users", userId), { email: email.trim(), balance: 0, status: "Active", createdAt: new Date().toISOString() });
+        msg.innerText = "Success! Redirecting..."; msg.style.color = "#2ed573";
+        setTimeout(() => window.location.href = '/login.html', 1500);
+      } catch (e) { btn.innerText = "Register"; btn.disabled = false; msg.innerText = "Error: " + e.message; msg.style.color = "#ff4757"; }
+    }
+  </script>
+</body></html>

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Client Dashboard</title><link rel="stylesheet" href="/css/style.css"></head>
+<body>
+  <div class="navbar"><h1>Solid ChainGold</h1><a href="/login.html" onclick="localStorage.clear()" class="btn btn-outline">Logout</a></div>
+  <div class="container">
+    <h2>Welcome, <span id="userEmailDisplay" style="color:#f5c542;">Loading...</span></h2>
+    <div id="errorBox" style="display:none; background:#ff4757; color:white; padding:15px; border-radius:6px; margin-bottom:20px; text-align:center; font-weight:bold;"></div>
+    <div class="grid" style="margin-top: 20px;">
+      <div class="card">
+        <p style="color:#888; margin:0;">Account Balance</p>
+        <div class="stat-value" id="clientBalance">$0.00 USDT</div>
+        <div style="display:flex; gap: 10px;">
+          <button class="btn" id="depBtn" style="flex: 1;" onclick="openDeposit('General Deposit', 0)">Deposit</button>
+          <button class="btn btn-outline" style="flex: 1;" onclick="window.location.reload()">Refresh</button>
+        </div>
+      </div>
+      <div class="card">
+        <p style="color:#888; margin:0;">Total Profit</p>
+        <div class="stat-value" style="color:#f5c542;">$0.00</div>
+        <button class="btn btn-outline" style="width:100%;" onclick="alert('Minimum withdrawal is $10')">Withdraw</button>
+      </div>
+    </div>
+    <h3 style="margin-top: 40px;">Investment Plans</h3>
+    <div class="grid">
+      <div class="plan-card"><h3>Starter</h3><div class="roi-display">1.5% <span>Daily</span></div><button class="btn invest-btn" style="width:100%;" onclick="openDeposit('Starter Plan', 100)">Invest $100+</button></div>
+      <div class="plan-card" style="border-color:#f5c542;"><h3>Pro Plan</h3><div class="roi-display">2.5% <span>Daily</span></div><button class="btn invest-btn" style="width:100%;" onclick="openDeposit('Pro Plan', 500)">Invest $500+</button></div>
+      <div class="plan-card"><h3>Whale Plan</h3><div class="roi-display">4.0% <span>Daily</span></div><button class="btn invest-btn" style="width:100%;" onclick="openDeposit('Whale Plan', 1000)">Invest $1000+</button></div>
+    </div>
+    <div class="card" style="margin-top: 40px;">
+      <h3>Support & Wallet Address</h3>
+      <div class="chat-box" id="chatBox"></div>
+      <div class="chat-input-row">
+        <input type="text" id="chatInput" placeholder="Ask admin for wallet address..." onkeypress="if(event.key === 'Enter') sendMessage()">
+        <button class="btn" onclick="sendMessage()">Send</button>
+      </div>
+    </div>
+  </div>
+  <div id="depositModal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeDeposit()">&times;</span>
+      <h3 id="modalTitle" style="color:#f5c542; margin-top:0;">Deposit</h3>
+      <input type="number" id="depAmount" placeholder="Amount USDT">
+      <input type="text" id="depTxid" placeholder="Transaction Hash (TXID)">
+      <button class="btn" style="width:100%; margin-top:10px;" onclick="submitDeposit()">Submit for Approval</button>
+    </div>
+  </div>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getFirestore, collection, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    // PASTE YOUR FIREBASE CONFIG HERE
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY", authDomain: "YOUR_PROJECT.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID", storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID", appId: "YOUR_APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const userEmail = localStorage.getItem('userEmail');
+    
+    if(!userEmail) { window.location.href = '/login.html'; } 
+    else {
+      document.getElementById('userEmailDisplay').innerText = userEmail;
+      const q = query(collection(db, "users"), where("email", "==", userEmail));
+      onSnapshot(q, (snapshot) => {
+        if (!snapshot.empty) {
+          const user = snapshot.docs[0].data();
+          document.getElementById('errorBox').style.display = 'none';
+          document.getElementById('clientBalance').innerText = `$${Number(user.balance || 0).toFixed(2)} USDT`;
+          if (user.status === 'Suspended') {
+            document.getElementById('depBtn').disabled = true;
+            document.querySelectorAll('.invest-btn').forEach(b => b.disabled = true);
+            document.getElementById('errorBox').style.display = 'block';
+            document.getElementById('errorBox').innerText = "Account Suspended. Contact Support.";
+          }
+        } else { document.getElementById('errorBox').style.display = 'block'; document.getElementById('errorBox').innerText = "User not found in DB."; }
+      });
+    }
+
+    let currentPlan = ""; let currentAmount = 0;
+    window.openDeposit = (plan, amount) => { currentPlan = plan; document.getElementById('modalTitle').innerText = "Deposit: " + plan; document.getElementById('depAmount').value = amount > 0 ? amount : ""; document.getElementById('depositModal').style.display = 'flex'; }
+    window.closeDeposit = () => document.getElementById('depositModal').style.display = 'none';
+    window.submitDeposit = async () => {
+      const amount = document.getElementById('depAmount').value; const txid = document.getElementById('depTxid').value;
+      if(!amount || !txid) return alert("Fill all fields");
+      await fetch('/api/deposit', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ email: userEmail, plan: currentPlan, amount, txid }) });
+      alert("Deposit submitted for admin approval!"); closeDeposit(); loadChat();
+    }
+
+    async function loadChat() {
+      const res = await fetch('/api/messages'); const msgs = await res.json();
+      const box = document.getElementById('chatBox');
+      box.innerHTML = msgs.map(m => `<div class="msg ${m.sender}">${m.text}</div>`).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+    window.sendMessage = async () => {
+      const input = document.getElementById('chatInput'); if(!input.value.trim()) return;
+      await fetch('/api/messages', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ sender: 'client', text: input.value }) });
+      input.value = ''; loadChat();
+    }
+    loadChat(); setInterval(loadChat, 3000);
+  </script>
+</body></html>

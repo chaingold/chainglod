@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8"><title>Master Admin</title><link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="navbar"><h1 style="color:#ff4757;">Master Admin</h1><a href="/login.html" class="btn btn-outline">Logout</a></div>
+  <div class="container">
+    <div class="grid">
+      <div class="card"><p style="color:#888; margin:0;">Total Users</p><div class="stat-value" id="totalUsers">0</div></div>
+      <div class="card"><p style="color:#888; margin:0;">Pending Deposits</p><div class="stat-value" style="color:#f5c542;" id="pendingCount">0</div></div>
+    </div>
+    <h3 style="margin-top: 40px;">Deposit Approvals</h3>
+    <table id="depositTable"><thead><tr><th>Email</th><th>Plan</th><th>Amount</th><th>TXID</th><th>Action</th></tr></thead><tbody><tr><td colspan="5" style="text-align:center;">No pending deposits.</td></tr></tbody></table>
+    <h3 style="margin-top: 40px;">User Management</h3>
+    <table id="userTable"><thead><tr><th>Email</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead><tbody></tbody></table>
+    <h3 style="margin-top: 40px;">Live Support Chat</h3>
+    <div class="card">
+      <div class="chat-box" id="adminChatBox"></div>
+      <div class="chat-input-row"><input type="text" id="adminChatInput" placeholder="Reply..." onkeypress="if(event.key === 'Enter') window.adminSendMessage()"><button class="btn" onclick="window.adminSendMessage()">Reply</button></div>
+    </div>
+  </div>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getFirestore, collection, onSnapshot, doc, updateDoc, deleteDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    // PASTE YOUR FIREBASE CONFIG HERE
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY", authDomain: "YOUR_PROJECT.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID", storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID", appId: "YOUR_APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig); const db = getFirestore(app);
+
+    onSnapshot(collection(db, "users"), (snapshot) => {
+      const tbody = document.querySelector('#userTable tbody'); tbody.innerHTML = ""; document.getElementById('totalUsers').innerText = snapshot.size;
+      if (snapshot.empty) { tbody.innerHTML = "<tr><td colspan='4' style='text-align:center;'>No users.</td></tr>"; return; }
+      snapshot.forEach((docSnap) => {
+        const user = docSnap.data(); const id = docSnap.id;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${user.email}</td><td style="color:#42d392; font-weight:bold;">$${user.balance || 0}</td><td style="color:${user.status === 'Active' ? '#2ed573' : '#ff4757'}; font-weight:bold;">${user.status || 'Active'}</td>
+          <td class="action-btns"><button class="btn btn-outline" onclick="window.editBalance('${id}', ${user.balance || 0})">Edit Bal</button>
+            ${user.status === 'Suspended' ? `<button class="btn btn-success" onclick="window.toggleStatus('${id}', 'Active')">Activate</button>` : `<button class="btn btn-warning" onclick="window.toggleStatus('${id}', 'Suspended')">Suspend</button>`}
+            <button class="btn btn-danger" onclick="window.deleteUser('${id}')">Del</button></td>`;
+        tbody.appendChild(tr);
+      });
+    });
+
+    window.editBalance = async (id, current) => { const newBal = prompt("New Balance:", current); if (newBal !== null) await updateDoc(doc(db, "users", id), { balance: Number(newBal) }); };
+    window.toggleStatus = async (id, status) => await updateDoc(doc(db, "users", id), { status });
+    window.deleteUser = async (id) => { if(confirm("Delete user permanently?")) await deleteDoc(doc(db, "users", id)); };
+
+    async function loadDeposits() {
+      const res = await fetch('/api/admin/deposits'); const deposits = await res.json();
+      document.getElementById('pendingCount').innerText = deposits.length;
+      const tbody = document.querySelector('#depositTable tbody');
+      if(deposits.length === 0) { tbody.innerHTML = "<tr><td colspan='5' style='text-align:center;'>No pending deposits.</td></tr>"; return; }
+      tbody.innerHTML = deposits.map(d => `<tr><td>${d.email}</td><td>${d.plan}</td><td style="color:#42d392;">$${d.amount}</td><td style="font-size:12px;">${d.txid}</td><td><button class="btn btn-success" onclick="window.approveDeposit('${d.id}', '${d.email}', ${d.amount})">Approve</button></td></tr>`).join('');
+    }
+
+    window.approveDeposit = async (depositId, userEmail, amount) => {
+      if(!confirm(`Approve $${amount} for ${userEmail}?`)) return;
+      const q = query(collection(db, "users"), where("email", "==", userEmail)); const querySnapshot = await getDocs(q);
+      if (!querySnapshot.empty) {
+        const userDoc = querySnapshot.docs[0]; const currentBalance = userDoc.data().balance || 0;
+        await updateDoc(userDoc.ref, { balance: currentBalance + Number(amount) });
+      }
+      await fetch('/api/admin/approve-deposit', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ id: depositId }) });
+      alert("Deposit Approved!"); loadDeposits(); 
+    };
+
+    async function loadChat() { const res = await fetch('/api/messages'); const msgs = await res.json(); const box = document.getElementById('adminChatBox'); box.innerHTML = msgs.map(m => `<div class="msg ${m.sender === 'admin' ? 'client' : 'admin'}">${m.text}</div>`).join(''); box.scrollTop = box.scrollHeight; }
+    window.adminSendMessage = async () => { const input = document.getElementById('adminChatInput'); if(!input.value.trim()) return; await fetch('/api/messages', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ sender: 'admin', text: input.value }) }); input.value = ''; loadChat(); }
+    loadDeposits(); loadChat(); setInterval(loadDeposits, 4000); setInterval(loadChat, 3000);
+  </script>
+</body></html>
