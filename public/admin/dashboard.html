@@ -10,32 +10,43 @@
       <div class="card"><p style="color:#888; margin:0;">Total Users</p><div class="stat-value" id="totalUsers">0</div></div>
       <div class="card"><p style="color:#888; margin:0;">Pending Deposits</p><div class="stat-value" style="color:#f5c542;" id="pendingCount">0</div></div>
     </div>
+    
     <h3 style="margin-top: 40px;">Deposit Approvals</h3>
     <table id="depositTable"><thead><tr><th>Email</th><th>Plan</th><th>Amount</th><th>TXID</th><th>Action</th></tr></thead><tbody><tr><td colspan="5" style="text-align:center;">No pending deposits.</td></tr></tbody></table>
+    
     <h3 style="margin-top: 40px;">User Management</h3>
     <table id="userTable"><thead><tr><th>Email</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead><tbody></tbody></table>
+    
     <h3 style="margin-top: 40px;">Live Support Chat</h3>
     <div class="card">
       <div class="chat-box" id="adminChatBox"></div>
       <div class="chat-input-row"><input type="text" id="adminChatInput" placeholder="Reply..." onkeypress="if(event.key === 'Enter') window.adminSendMessage()"><button class="btn" onclick="window.adminSendMessage()">Reply</button></div>
     </div>
   </div>
+
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { getFirestore, collection, onSnapshot, doc, updateDoc, deleteDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-    // PASTE YOUR FIREBASE CONFIG HERE
-    const firebaseConfig = {
-      apiKey: "YOUR_API_KEY", authDomain: "YOUR_PROJECT.firebaseapp.com",
-      projectId: "YOUR_PROJECT_ID", storageBucket: "YOUR_PROJECT.appspot.com",
-      messagingSenderId: "YOUR_SENDER_ID", appId: "YOUR_APP_ID"
-    };
+    // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyDySdUi1dPnJhB2TV6sJg9AfP6qn9snTAM",
+  authDomain: "chaingold-web.firebaseapp.com",
+  projectId: "chaingold-web",
+  storageBucket: "chaingold-web.firebasestorage.app",
+  messagingSenderId: "473816348071",
+  appId: "1:473816348071:web:92624c2260af8d69577282",
+  measurementId: "G-BT6DYSWBTY"
+};
 
     const app = initializeApp(firebaseConfig); const db = getFirestore(app);
 
+    // --- 1. FIREBASE USER MANAGEMENT ---
     onSnapshot(collection(db, "users"), (snapshot) => {
-      const tbody = document.querySelector('#userTable tbody'); tbody.innerHTML = ""; document.getElementById('totalUsers').innerText = snapshot.size;
-      if (snapshot.empty) { tbody.innerHTML = "<tr><td colspan='4' style='text-align:center;'>No users.</td></tr>"; return; }
+      const tbody = document.querySelector('#userTable tbody'); tbody.innerHTML = ""; 
+      document.getElementById('totalUsers').innerText = snapshot.size;
+      if (snapshot.empty) { tbody.innerHTML = "<tr><td colspan='4' style='text-align:center;'>No users found in Firebase.</td></tr>"; return; }
+      
       snapshot.forEach((docSnap) => {
         const user = docSnap.data(); const id = docSnap.id;
         const tr = document.createElement('tr');
@@ -51,6 +62,7 @@
     window.toggleStatus = async (id, status) => await updateDoc(doc(db, "users", id), { status });
     window.deleteUser = async (id) => { if(confirm("Delete user permanently?")) await deleteDoc(doc(db, "users", id)); };
 
+    // --- 2. DEPOSIT APPROVAL LOGIC ---
     async function loadDeposits() {
       const res = await fetch('/api/admin/deposits'); const deposits = await res.json();
       document.getElementById('pendingCount').innerText = deposits.length;
@@ -61,17 +73,39 @@
 
     window.approveDeposit = async (depositId, userEmail, amount) => {
       if(!confirm(`Approve $${amount} for ${userEmail}?`)) return;
-      const q = query(collection(db, "users"), where("email", "==", userEmail)); const querySnapshot = await getDocs(q);
-      if (!querySnapshot.empty) {
-        const userDoc = querySnapshot.docs[0]; const currentBalance = userDoc.data().balance || 0;
-        await updateDoc(userDoc.ref, { balance: currentBalance + Number(amount) });
+      
+      try {
+        const q = query(collection(db, "users"), where("email", "==", userEmail)); 
+        const querySnapshot = await getDocs(q);
+        
+        if (!querySnapshot.empty) {
+          const userDoc = querySnapshot.docs[0]; 
+          const currentBalance = userDoc.data().balance || 0;
+          await updateDoc(userDoc.ref, { balance: currentBalance + Number(amount) });
+        }
+        
+        // This is the most important part! Tell the backend to delete the pending request.
+        const response = await fetch('/api/admin/approve-deposit', { 
+            method: 'POST', headers: {'Content-Type': 'application/json'}, 
+            body: JSON.stringify({ id: depositId }) 
+        });
+        
+        if (response.ok) {
+            alert("✅ Deposit Approved and Cleared from Pending!");
+            loadDeposits(); // Refresh table
+        } else {
+            alert("Balance updated, but failed to clear from pending list. Backend error.");
+        }
+      } catch(e) { 
+        alert("Database Error while approving: " + e.message); 
       }
-      await fetch('/api/admin/approve-deposit', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ id: depositId }) });
-      alert("Deposit Approved!"); loadDeposits(); 
     };
 
+    // --- 3. CHAT LOGIC ---
     async function loadChat() { const res = await fetch('/api/messages'); const msgs = await res.json(); const box = document.getElementById('adminChatBox'); box.innerHTML = msgs.map(m => `<div class="msg ${m.sender === 'admin' ? 'client' : 'admin'}">${m.text}</div>`).join(''); box.scrollTop = box.scrollHeight; }
     window.adminSendMessage = async () => { const input = document.getElementById('adminChatInput'); if(!input.value.trim()) return; await fetch('/api/messages', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ sender: 'admin', text: input.value }) }); input.value = ''; loadChat(); }
-    loadDeposits(); loadChat(); setInterval(loadDeposits, 4000); setInterval(loadChat, 3000);
+    
+    loadDeposits(); loadChat(); 
+    setInterval(loadDeposits, 4000); setInterval(loadChat, 3000);
   </script>
 </body></html>

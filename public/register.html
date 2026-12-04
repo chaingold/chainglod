@@ -6,35 +6,70 @@
     <input type="email" id="email" placeholder="Email Address" required>
     <input type="password" id="password" placeholder="Password" required>
     <button class="btn" id="regBtn" style="width:100%; margin-top:10px;" onclick="registerUser()">Register Account</button>
-    <p id="message" style="text-align:center; margin-top:15px; font-weight:bold;"></p>
+    <p id="message" style="text-align:center; margin-top:15px; font-weight:bold; font-size:14px;"></p>
   </div>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-
-    // PASTE YOUR FIREBASE CONFIG HERE
-    const firebaseConfig = {
-      apiKey: "YOUR_API_KEY", authDomain: "YOUR_PROJECT.firebaseapp.com",
-      projectId: "YOUR_PROJECT_ID", storageBucket: "YOUR_PROJECT.appspot.com",
-      messagingSenderId: "YOUR_SENDER_ID", appId: "YOUR_APP_ID"
-    };
-
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyDySdUi1dPnJhB2TV6sJg9AfP6qn9snTAM",
+  authDomain: "chaingold-web.firebaseapp.com",
+  projectId: "chaingold-web",
+  storageBucket: "chaingold-web.firebasestorage.app",
+  messagingSenderId: "473816348071",
+  appId: "1:473816348071:web:92624c2260af8d69577282",
+  measurementId: "G-BT6DYSWBTY"
+};
 
     window.registerUser = async function() {
       const email = document.getElementById('email').value;
       const password = document.getElementById('password').value;
       const msg = document.getElementById('message');
       const btn = document.getElementById('regBtn');
-      if(!email || !password) { msg.innerText = "Fill all fields."; msg.style.color = "#ff4757"; return; }
-      btn.innerText = "Connecting to Database..."; btn.disabled = true;
+
+      // 1. Check if user filled out the form
+      if(!email || !password) { 
+        msg.innerText = "Please fill all fields."; msg.style.color = "#ff4757"; return; 
+      }
+
+      // 2. Check if the Firebase Config is still the placeholder
+      if(firebaseConfig.apiKey === "YOUR_API_KEY") {
+        msg.innerText = "❌ ERROR: You forgot to paste your Firebase config into register.html!";
+        msg.style.color = "#ff4757";
+        return; // Stop the script here
+      }
+
+      btn.innerText = "Connecting to Database..."; 
+      btn.disabled = true;
+      msg.innerText = "";
+
       try {
+        // 3. Initialize Firebase (put inside try/catch to catch config errors)
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        // 4. Create the user
         const userId = email.replace(/[^a-zA-Z0-9]/g, "");
-        await setDoc(doc(db, "users", userId), { email: email.trim(), balance: 0, status: "Active", createdAt: new Date().toISOString() });
-        msg.innerText = "Success! Redirecting..."; msg.style.color = "#2ed573";
+        await setDoc(doc(db, "users", userId), { 
+          email: email.trim(), 
+          balance: 0, 
+          status: "Active", 
+          createdAt: new Date().toISOString() 
+        });
+
+        // 5. Success
+        msg.innerText = "✅ Success! Redirecting to login..."; 
+        msg.style.color = "#2ed573";
         setTimeout(() => window.location.href = '/login.html', 1500);
-      } catch (e) { btn.innerText = "Register"; btn.disabled = false; msg.innerText = "Error: " + e.message; msg.style.color = "#ff4757"; }
+
+      } catch (e) { 
+        // 6. Show the exact error on the screen if Firebase fails
+        btn.innerText = "Register Account"; 
+        btn.disabled = false; 
+        msg.innerText = "Database Error: " + e.message; 
+        msg.style.color = "#ff4757"; 
+      }
     }
   </script>
 </body></html>

@@ -48,33 +48,51 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { getFirestore, collection, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-    // PASTE YOUR FIREBASE CONFIG HERE
-    const firebaseConfig = {
-      apiKey: "YOUR_API_KEY", authDomain: "YOUR_PROJECT.firebaseapp.com",
-      projectId: "YOUR_PROJECT_ID", storageBucket: "YOUR_PROJECT.appspot.com",
-      messagingSenderId: "YOUR_SENDER_ID", appId: "YOUR_APP_ID"
-    };
+    // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyDySdUi1dPnJhB2TV6sJg9AfP6qn9snTAM",
+  authDomain: "chaingold-web.firebaseapp.com",
+  projectId: "chaingold-web",
+  storageBucket: "chaingold-web.firebasestorage.app",
+  messagingSenderId: "473816348071",
+  appId: "1:473816348071:web:92624c2260af8d69577282",
+  measurementId: "G-BT6DYSWBTY"
+};
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
-    const userEmail = localStorage.getItem('userEmail');
     
-    if(!userEmail) { window.location.href = '/login.html'; } 
-    else {
+    // Clean up the email to remove ANY accidental spaces
+    const userEmail = localStorage.getItem('userEmail') ? localStorage.getItem('userEmail').trim() : null;
+    
+    if(!userEmail) { 
+        window.location.href = '/login.html'; 
+    } else {
       document.getElementById('userEmailDisplay').innerText = userEmail;
+      
+      // Query Firebase for this exact email
       const q = query(collection(db, "users"), where("email", "==", userEmail));
+      
       onSnapshot(q, (snapshot) => {
         if (!snapshot.empty) {
           const user = snapshot.docs[0].data();
           document.getElementById('errorBox').style.display = 'none';
           document.getElementById('clientBalance').innerText = `$${Number(user.balance || 0).toFixed(2)} USDT`;
+          
           if (user.status === 'Suspended') {
             document.getElementById('depBtn').disabled = true;
             document.querySelectorAll('.invest-btn').forEach(b => b.disabled = true);
             document.getElementById('errorBox').style.display = 'block';
             document.getElementById('errorBox').innerText = "Account Suspended. Contact Support.";
           }
-        } else { document.getElementById('errorBox').style.display = 'block'; document.getElementById('errorBox').innerText = "User not found in DB."; }
+        } else { 
+            document.getElementById('errorBox').style.display = 'block'; 
+            // Show exactly what email it is looking for to help debug
+            document.getElementById('errorBox').innerText = "Could not find '" + userEmail + "' in the database. Please re-register."; 
+        }
+      }, (error) => {
+          document.getElementById('errorBox').style.display = 'block';
+          document.getElementById('errorBox').innerText = "Firebase Error: " + error.message;
       });
     }
 
